@@ -1,0 +1,1 @@
+(Array.isArray(self.webpackChunkfitfusion_ai_app)?self.webpackChunkfitfusion_ai_app:self.webpackChunkfitfusion_ai_app=[]).push([[527],{527(e){function n(e){return Promise.resolve().then(()=>{const n=new Error("Cannot find module '"+e+"'");throw n.code="MODULE_NOT_FOUND",n})}n.keys=()=>[],n.resolve=n,n.id=527,e.exports=n}}]);
