@@ -1,63 +1,45 @@
 # FitFusion AI
 
-FitFusion AI is a responsive React and Vite fashion discovery application with browser-based camera try-on, uploaded-photo try-on, colour sampling, size guidance and rule-based outfit recommendations.
+FitFusion AI is a frontend-only React fashion app. It keeps uploaded photos and camera frames in the browser and uses MediaPipe Pose Landmarker with Canvas to position local 2D garment overlays. This is a visual preview, not photorealistic AI image generation.
 
 ## Features
 
-- Live camera and uploaded photo 2D garment overlays
-- MediaPipe Pose Landmarker detection
+- Live webcam preview with pose tracking and selectable local garment overlays
+- Photo Studio with upload, preview, replace, remove, landmark display, and PNG download
+- Twenty local catalogue photographs and matching transparent PNG overlay templates
 - Camera selection and landmark visualization
-- JPG, PNG and WebP photo validation
-- Manual colour sampling and adjustable colour palettes
-- Sample size charts with measurement matching
-- Occasion-based outfit filtering and ranking
-- Product catalogue search and filters
-- Favourites and preferences stored locally
+- Colour sampling, size guidance, outfit recommendations, product search, filters, and favourites
 
-## Run locally
+## Run the website
 
 Requirements: Node.js 18 or newer.
 
-```bash
+```powershell
 npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. Camera access requires HTTPS or `localhost`.
+Open the URL printed by Webpack Dev Server; it selects an available local port automatically. To request a specific port in PowerShell, set `PORT` before starting the server, for example `$env:PORT=5174; npm run dev`. Create a production build with:
 
-## Production build
-
-```bash
+```powershell
 npm run build
-npm run preview
 ```
 
-Deploy the generated `dist/` directory to Vercel or Netlify. The browser camera API will only work on HTTPS in production.
+The dev server is only for serving the frontend during development. There is no application backend, Python server, database, API key, or hosted image-generation service.
 
-## Pose model
+## Privacy and processing
 
-The application loads MediaPipe Pose Landmarker from Google-hosted model storage and loads the WebAssembly runtime from jsDelivr. It processes frames locally in the browser. A network connection is required the first time the model is loaded. MediaPipe Pose Landmarker is Apache 2.0 licensed.
+Uploaded photos are held temporarily in browser memory using object URLs. They are not written to local storage and are not sent to a server. Webcam frames, pose detection, overlay composition, and PNG downloads are handled in the browser. Local storage is used only for non-sensitive preferences and favourites.
 
-## Add products
+MediaPipe's WASM runtime and pose model are downloaded as static files from their public hosting locations when needed; user photos are not sent with those requests. Camera access requires a secure browser context (localhost is supported) and permission from the user.
 
-Edit `src/data/products.js`. Each product uses a unique ID and includes a name, category, image URL, overlay category, colours, sizes, occasions, brand and price.
+## Product and overlay assets
 
-Overlay images are generated locally as SVG garment silhouettes. Replace `garmentImage()` in `src/App.jsx` with licensed transparent PNG assets if you have them. Add assets under `public/clothes/`.
+Catalogue photographs are bundled locally from Unsplash source images. `src/assets/overlays/` contains transparent, stylized 2D garment templates. These templates are simplified shapes and do not reproduce the exact construction, texture, or fit of the product photographs. All assets are included locally in the frontend build.
 
-The Unsplash catalog photographs in this demonstration are remote third-party image assets. Replace them with your own licensed or properly permitted assets before commercial use.
+## Limitations
 
-## Size charts
-
-Edit `src/data/products.js`. Add brand and category chart objects under `sizeCharts`. The built-in charts are clearly marked demonstration data, not verified real-brand charts.
-
-## Privacy
-
-Camera frames and uploaded photos stay in the browser and are not sent to a server by this application. Favourites and preferences are the only values stored in local storage. No photograph or body measurement is permanently stored.
-
-## Known limitations
-
-- This is a 2D overlay, not photorealistic 3D try-on.
-- Garment deformation, back views and fabric movement are not simulated.
-- Lighting, camera quality and skin colour sampling can affect estimates.
-- Size recommendations are not guaranteed.
-- The current outfit engine uses transparent JavaScript ranking rules, not a trained AI model.
+- The 2D overlay follows detected pose landmarks, but it does not deform around the body or model fabric physics.
+- Results depend on pose visibility, camera framing, lighting, and the garment template.
+- This is not a photorealistic virtual try-on or a substitute for sizing advice.
+- Size charts and recommendations are illustrative.

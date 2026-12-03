@@ -104,7 +104,7 @@ function Home() {
           </div>
           <div className="hero-visual">
             <div className="hero-orbit" />
-            <img src="https://images.unsplash.com/photo-1529139574466-a303027c1d8b?auto=format&fit=crop&w=900&q=90" alt="Fashion model" />
+            <img src={products[1].image} alt="Fashion model" />
             <div className="floating-card"><span className="pulse" /><div><small>BEST MATCH</small><strong>Modern Essentials</strong></div></div>
           </div>
         </section>
@@ -136,22 +136,29 @@ function Home() {
   )
 }
 
-function garmentImage(product) {
-  const color = product.overlay || '#777'
-  const path = product.type === 'dress'
-    ? '<path d="M72 20 C82 34 138 34 148 20 L170 75 L188 310 L32 310 L52 75 Z" fill="COLOR" opacity=".88"/><path d="M50 72 L20 135 M170 72 L200 135" stroke="COLOR" stroke-width="28" stroke-linecap="round"/>'
-    : product.type === 'bottom'
-      ? '<path d="M48 20 H172 L160 340 H125 L110 170 L95 340 H60 Z" fill="COLOR" opacity=".88"/>'
-      : '<path d="M72 18 C82 32 138 32 148 18 L208 50 L190 92 L160 78 L160 205 L60 205 L60 78 L30 92 L12 50 Z" fill="COLOR" opacity=".88"/>'
-  const height = product.type === 'bottom' || product.type === 'dress' ? 360 : 220
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 ${height}">${path.replaceAll('COLOR', color)}</svg>`
-  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+function loadGarmentPng(product, imageCache, pendingLoads) {
+  if (imageCache.has(product.id)) return Promise.resolve(imageCache.get(product.id))
+  if (pendingLoads.has(product.id)) return pendingLoads.get(product.id)
+
+  const pending = new Promise((resolve, reject) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => reject(new Error(`Could not load the transparent PNG overlay for ${product.name}.`))
+    image.src = product.overlayImage
+  })
+    .then(image => {
+      imageCache.set(product.id, image)
+      return image
+    })
+    .finally(() => pendingLoads.delete(product.id))
+  pendingLoads.set(product.id, pending)
+  return pending
 }
 
 async function createPoseLandmarker(runningMode = 'VIDEO') {
   const vision = await import('@mediapipe/tasks-vision')
   const fileset = await vision.FilesetResolver.forVisionTasks(
-    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm',
+    'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm',
   )
   return vision.PoseLandmarker.createFromOptions(fileset, {
     baseOptions: {
@@ -166,57 +173,190 @@ async function createPoseLandmarker(runningMode = 'VIDEO') {
   })
 }
 
+function getErrorMessage(error, fallback) {
+  if (error instanceof Error && error.message) return error.message
+  if (error instanceof Event) return `${error.type || 'Unknown'} event from ${error.target?.constructor?.name || 'browser'}`
+  if (typeof error === 'string' && error) return error
+  return fallback
+}
+
+function normalizeAngle(angle) {
+  if (angle > Math.PI / 2) return angle - Math.PI
+  if (angle < -Math.PI / 2) return angle + Math.PI
+  return angle
+}
+
 function TryOn({ photoMode = false }) {
   const [selected, setSelected] = useState(() => products.find(product => product.id === sessionStorage.getItem('ff-product')) || products[0])
-  const [status, setStatus] = useState('Choose a garment, then start detection.')
+  const [status, setStatus] = useState(photoMode ? 'Upload a photo and select a garment for a local 2D preview.' : 'Choose a garment, then start detection.')
   const [cameraOn, setCameraOn] = useState(false)
+  const [cameraStarting, setCameraStarting] = useState(false)
   const [photoUrl, setPhotoUrl] = useState('')
+  const [photoDetected, setPhotoDetected] = useState(false)
+  const [photoProcessing, setPhotoProcessing] = useState(false)
+  const [photoError, setPhotoError] = useState('')
   const [showSkeleton, setShowSkeleton] = useState(false)
   const [devices, setDevices] = useState([])
   const [deviceId, setDeviceId] = useState('')
+  const photoInputRef = useRef(null)
+  const photoImageRef = useRef(null)
+  const photoLandmarksRef = useRef(null)
+  const photoPoseRef = useRef(null)
+  const photoRequestRef = useRef(0)
   const videoRef = useRef(null)
   const canvasRef = useRef(null)
   const streamRef = useRef(null)
+  const garmentImagesRef = useRef(new Map())
+  const garmentLoadsRef = useRef(new Map())
+  const selectedRef = useRef(selected)
+  const showSkeletonRef = useRef(showSkeleton)
+  const selectedGarmentRef = useRef(null)
+  const cameraRequestRef = useRef(0)
+  const cameraStartingRef = useRef(false)
   const poseRef = useRef(null)
   const rafRef = useRef(null)
-  const imageRef = useRef(null)
   const isUploading = photoMode
 
-  useEffect(() => () => stopCamera(), [])
+  selectedRef.current = selected
+  showSkeletonRef.current = showSkeleton
+
+  useEffect(() => () => {
+    stopCamera()
+    photoRequestRef.current += 1
+    poseRef.current?.close()
+    photoPoseRef.current?.close()
+  }, [])
   useEffect(() => {
-    if (isUploading && imageRef.current) detectPhoto(imageRef.current)
-  }, [selected, isUploading])
+    let cancelled = false
+    loadGarmentPng(selected, garmentImagesRef.current, garmentLoadsRef.current)
+      .then(() => {
+        if (!cancelled && isUploading && photoLandmarksRef.current) renderPhotoOverlay()
+      })
+      .catch(error => {
+        if (!cancelled) {
+          console.error('Garment PNG preparation failed:', error)
+          const message = `The selected garment overlay could not be prepared: ${getErrorMessage(error, 'Try selecting this garment again.')}`
+          if (isUploading) setPhotoError(message)
+          else setStatus(message)
+        }
+      })
+    return () => { cancelled = true }
+  }, [selected.id, isUploading])
+  useEffect(() => () => {
+    if (photoUrl) URL.revokeObjectURL(photoUrl)
+  }, [photoUrl])
+  useEffect(() => {
+    if (isUploading && photoLandmarksRef.current) renderPhotoOverlay()
+  }, [showSkeleton, isUploading])
 
   async function startCamera() {
+    if (cameraStartingRef.current || cameraOn) return
+
+    if (!window.isSecureContext) {
+      setStatus('Camera access requires a secure connection, such as HTTPS or localhost.')
+      return
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setStatus('This browser does not support camera access. Try a current version of Chrome.')
+      return
+    }
+
+    cameraStartingRef.current = true
+    const requestId = ++cameraRequestRef.current
+    setCameraStarting(true)
     try {
       setStatus('Requesting camera permission...')
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: deviceId ? { exact: deviceId } : undefined, facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false,
-      })
-      streamRef.current = stream
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream
-        await videoRef.current.play()
+      if (navigator.permissions?.query) {
+        try {
+          const permission = await navigator.permissions.query({ name: 'camera' })
+          if (permission.state === 'denied') {
+            setStatus('Camera permission is blocked. Allow camera access for this site in Chrome settings.')
+            return
+          }
+        } catch {
+          setStatus('Camera permission status could not be checked. Requesting access from the browser...')
+        }
       }
-      const inputs = await navigator.mediaDevices.enumerateDevices()
-      setDevices(inputs.filter(device => device.kind === 'videoinput'))
+      if (requestId !== cameraRequestRef.current) return
+
+      const videoConstraints = deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+        : { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 720 } }
+      const stream = await navigator.mediaDevices.getUserMedia({ video: videoConstraints, audio: false })
+      if (requestId !== cameraRequestRef.current) {
+        stream.getTracks().forEach(track => track.stop())
+        return
+      }
+
+      streamRef.current = stream
+      const video = videoRef.current
+      if (!video) {
+        stream.getTracks().forEach(track => track.stop())
+        streamRef.current = null
+        throw new Error('The camera preview is unavailable.')
+      }
+      video.srcObject = stream
+      await video.play()
       setCameraOn(true)
-      if (!poseRef.current) poseRef.current = await createPoseLandmarker('VIDEO')
-      setStatus('Camera ready. Hold a full or upper-body pose.')
-      processLive()
+      setStatus('Camera is live. Loading pose detection...')
+
+      navigator.mediaDevices.enumerateDevices()
+        .then(inputs => {
+          if (requestId === cameraRequestRef.current) {
+            setDevices(inputs.filter(device => device.kind === 'videoinput'))
+          }
+        })
+        .catch(error => {
+          if (requestId === cameraRequestRef.current) {
+            setStatus(`Camera is live, but camera selection could not be loaded: ${error.message || 'device access failed.'}`)
+          }
+        })
+
+      try {
+        const pose = poseRef.current || await createPoseLandmarker('VIDEO')
+        if (requestId !== cameraRequestRef.current) {
+          if (pose !== poseRef.current) pose.close()
+          return
+        }
+        poseRef.current = pose
+        setStatus('Camera ready. Hold a full or upper-body pose.')
+        processLive()
+      } catch (error) {
+        if (requestId === cameraRequestRef.current) {
+          console.error('MediaPipe pose initialization failed:', error)
+          setStatus(`Camera is live, but pose detection could not load: ${getErrorMessage(error, 'Check your connection and try again.')}`)
+        }
+      }
     } catch (error) {
-      const denied = error.name === 'NotAllowedError'
-      setStatus(denied ? 'Camera permission denied. Allow camera access in browser settings.' : 'Camera unavailable or blocked. Check your device.')
-      stopCamera()
+      if (requestId === cameraRequestRef.current) {
+        const messages = {
+          NotAllowedError: 'Camera permission was denied or blocked. Allow camera access for this site and check Windows privacy settings.',
+          NotFoundError: 'No camera was found. Connect or enable a camera, then try again.',
+          NotReadableError: 'The camera is already in use or could not be started. Close other camera apps and try again.',
+          OverconstrainedError: 'The selected camera is unavailable. Choose another camera or use the default.',
+          SecurityError: 'Camera access is blocked by browser security settings. Use HTTPS or localhost and check site permissions.',
+          AbortError: 'The camera request was interrupted. Try starting it again.',
+        }
+        setStatus(messages[error.name] || `Unable to start the camera: ${getErrorMessage(error, 'Check browser and device permissions.')}`)
+        stopCamera()
+      }
+    } finally {
+      if (requestId === cameraRequestRef.current) {
+        cameraStartingRef.current = false
+        setCameraStarting(false)
+      }
     }
   }
 
   function stopCamera() {
+    cameraRequestRef.current += 1
+    cameraStartingRef.current = false
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
     streamRef.current?.getTracks().forEach(track => track.stop())
     streamRef.current = null
+    if (videoRef.current) videoRef.current.srcObject = null
     setCameraOn(false)
+    setCameraStarting(false)
   }
 
   function processLive() {
@@ -232,20 +372,35 @@ function TryOn({ photoMode = false }) {
         canvas.width = video.videoWidth
         canvas.height = video.videoHeight
       }
-      const context = canvas.getContext('2d')
-      context.clearRect(0, 0, canvas.width, canvas.height)
-      const result = poseRef.current?.detectForVideo(video, performance.now())
-      const landmarks = result?.landmarks?.[0]
-      if (landmarks) drawGarment(context, landmarks, canvas.width, canvas.height, selected)
-      else setStatus('No body detected. Move fully into the frame and improve lighting.')
-      rafRef.current = requestAnimationFrame(frame)
+      try {
+        const context = canvas.getContext('2d')
+        if (!context) throw new Error('The preview canvas could not be initialized.')
+        context.clearRect(0, 0, canvas.width, canvas.height)
+        const result = poseRef.current?.detectForVideo(video, performance.now())
+        const landmarks = result?.landmarks?.[0]
+        if (landmarks) {
+          drawGarment(context, landmarks, canvas.width, canvas.height, selectedRef.current, garmentImagesRef.current.get(selectedRef.current.id), showSkeletonRef.current)
+        }
+        else setStatus('No body detected. Move fully into the frame and improve lighting.')
+        rafRef.current = requestAnimationFrame(frame)
+      } catch (error) {
+        rafRef.current = null
+        console.error('MediaPipe pose detection failed:', error)
+        setStatus(`Camera is live, but pose detection failed: ${getErrorMessage(error, 'Restart the try-on session and try again.')}`)
+      }
     }
     rafRef.current = requestAnimationFrame(frame)
   }
 
-  function drawGarment(context, landmarks, width, height, product) {
+  function drawGarment(context, landmarks, width, height, product, garment, showLandmarks = false) {
+    if (!garment) return
     const left = landmarks[11]
     const right = landmarks[12]
+    const nose = landmarks[0]
+    const leftElbow = landmarks[13]
+    const rightElbow = landmarks[14]
+    const leftWrist = landmarks[15]
+    const rightWrist = landmarks[16]
     const hipLeft = landmarks[23]
     const hipRight = landmarks[24]
     if (!left || !right || left.visibility < 0.45 || right.visibility < 0.45) return
@@ -255,100 +410,181 @@ function TryOn({ photoMode = false }) {
     const leftY = left.y * height
     const rightY = right.y * height
     const shoulderWidth = Math.hypot(rightX - leftX, rightY - leftY)
-    const centerX = (leftX + rightX) / 2
-    const centerY = (leftY + rightY) / 2
-    const angle = Math.atan2(rightY - leftY, rightX - leftX)
-    const hipY = hipLeft && hipRight ? ((hipLeft.y + hipRight.y) / 2) * height : centerY + shoulderWidth * 1.5
-    const longGarment = ['dress', 'jacket', 'shirt', 'shirts'].includes(product.type)
-    const garmentHeight = longGarment ? Math.max(shoulderWidth * 1.65, (hipY - centerY) * 1.3) : shoulderWidth * 1.18
-    const garmentWidth = shoulderWidth * 1.65
-    const key = product.id
-    if (TryOn.imageKey !== key) {
-      TryOn.imageKey = key
-      TryOn.garment = new Image()
-      TryOn.garment.src = garmentImage(product)
-    }
-    const image = TryOn.garment
-    if (!image?.complete) return
+    const shoulderCenterX = (leftX + rightX) / 2
+    const shoulderCenterY = (leftY + rightY) / 2
+    const shoulderAngle = normalizeAngle(Math.atan2(rightY - leftY, rightX - leftX))
+    const armsVisible = [leftElbow, rightElbow, leftWrist, rightWrist].every(point => point && point.visibility >= 0.3)
+    const armSpan = armsVisible
+      ? Math.hypot((rightWrist.x - leftWrist.x) * width, (rightWrist.y - leftWrist.y) * height)
+      : shoulderWidth
+    const hipsVisible = hipLeft && hipRight && hipLeft.visibility >= 0.35 && hipRight.visibility >= 0.35
+    const hipLeftX = hipsVisible ? hipLeft.x * width : leftX - shoulderWidth * 0.15
+    const hipRightX = hipsVisible ? hipRight.x * width : rightX + shoulderWidth * 0.15
+    const hipCenterX = (hipLeftX + hipRightX) / 2
+    const hipCenterY = hipsVisible ? ((hipLeft.y + hipRight.y) / 2) * height : shoulderCenterY + shoulderWidth * 1.25
+    const torsoHeight = Math.max(hipCenterY - shoulderCenterY, shoulderWidth * 0.8)
+    const isBottom = product.type === 'bottom'
+    const centerX = isBottom ? hipCenterX : shoulderCenterX
+    const faceSafeTop = nose && Number.isFinite(nose.y)
+      ? Math.max(0, nose.y * height) + shoulderWidth * 0.85
+      : shoulderCenterY + shoulderWidth * 0.15
+    const topY = isBottom
+      ? hipCenterY
+      : Math.max(height * 0.3, shoulderCenterY - shoulderWidth * 0.02, faceSafeTop)
+    const angle = isBottom
+      ? hipsVisible ? normalizeAngle(Math.atan2((hipRight.y - hipLeft.y) * height, hipRightX - hipLeftX)) : 0
+      : shoulderAngle
+    const garmentWidth = (isBottom
+      ? Math.hypot(hipRightX - hipLeftX, hipsVisible ? (hipRight.y - hipLeft.y) * height : 0)
+      : Math.max(shoulderWidth, armSpan * 0.72)) * 1.55
+    const garmentHeight = isBottom
+      ? torsoHeight * 1.65
+      : product.type === 'dress'
+        ? torsoHeight * 1.85
+        : torsoHeight * 1.18
+    if (!Number.isFinite(garmentWidth) || !Number.isFinite(garmentHeight) || garmentWidth <= 0 || garmentHeight <= 0) return
 
     context.save()
-    context.translate(centerX, centerY + garmentHeight * 0.38)
-    context.rotate(angle)
-    context.drawImage(image, -garmentWidth / 2, -garmentHeight * 0.45, garmentWidth, garmentHeight)
-    if (showSkeleton) {
-      landmarks.forEach(point => {
-        if (point.visibility > 0.5) {
-          context.beginPath()
-          context.arc(point.x * width, point.y * height, 3, 0, Math.PI * 2)
-          context.fillStyle = '#a3ff12'
-          context.fill()
-        }
-      })
+    try {
+      context.translate(centerX, topY)
+      context.rotate(angle)
+      context.drawImage(garment, -garmentWidth / 2, 0, garmentWidth, garmentHeight)
+      if (showLandmarks) {
+        landmarks.forEach(point => {
+          if (point.visibility > 0.5) {
+            context.beginPath()
+            context.arc(point.x * width, point.y * height, 3, 0, Math.PI * 2)
+            context.fillStyle = '#a3ff12'
+            context.fill()
+          }
+        })
+      }
+    } finally {
+      context.restore()
     }
-    context.restore()
     setStatus('Pose detected. The 2D overlay follows your upper-body landmarks.')
   }
 
-  async function handlePhoto(event) {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setStatus('Please choose a JPG, PNG or WebP image.')
-      return
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setStatus('Image is larger than 10 MB. Choose a smaller file.')
-      return
-    }
-    if (photoUrl) URL.revokeObjectURL(photoUrl)
-    const url = URL.createObjectURL(file)
-    setPhotoUrl(url)
-    const image = new Image()
-    image.onload = async () => {
-      imageRef.current = image
-      await detectPhoto(image)
-    }
-    image.onerror = () => setStatus('The selected image could not be opened.')
-    image.src = url
-  }
-
-  async function detectPhoto(image) {
-    setStatus('Loading pose model...')
-    if (!poseRef.current || poseRef.current.runningMode !== 'IMAGE') {
-      poseRef.current = await createPoseLandmarker('IMAGE')
-    }
-    const result = poseRef.current.detect(image)
+  function renderPhotoOverlay() {
+    const image = photoImageRef.current
+    const landmarks = photoLandmarksRef.current
     const canvas = canvasRef.current
+    if (!image || !landmarks || !canvas) return
+
     canvas.width = image.naturalWidth
     canvas.height = image.naturalHeight
     const context = canvas.getContext('2d')
+    if (!context) {
+      setPhotoError('The photo preview canvas could not be initialized.')
+      return
+    }
     context.clearRect(0, 0, canvas.width, canvas.height)
-    const landmarks = result?.landmarks?.[0]
-    if (landmarks) drawGarment(context, landmarks, canvas.width, canvas.height, selected)
-    else setStatus('No person detected. Try a clear photo with visible shoulders.')
+    const garment = garmentImagesRef.current.get(selectedRef.current.id)
+    if (!garment) return
+    drawGarment(context, landmarks, canvas.width, canvas.height, selectedRef.current, garment, showSkeletonRef.current)
+  }
+
+  function handlePhoto(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    if (event.currentTarget) event.currentTarget.value = ''
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setPhotoError('Please choose a JPG, PNG or WebP image.')
+      return
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setPhotoError('Image is larger than 10 MB. Choose a smaller file.')
+      return
+    }
+    const requestId = ++photoRequestRef.current
+    const url = URL.createObjectURL(file)
+    photoImageRef.current = null
+    photoLandmarksRef.current = null
+    setPhotoDetected(false)
+    setPhotoError('')
+    setPhotoProcessing(true)
+    setPhotoUrl(url)
+    setStatus('Loading the photo and detecting its pose...')
+
+    const image = new Image()
+    image.onload = async () => {
+      try {
+        const pose = photoPoseRef.current || await createPoseLandmarker('IMAGE')
+        if (requestId !== photoRequestRef.current) {
+          if (pose !== photoPoseRef.current) pose.close()
+          return
+        }
+        photoPoseRef.current = pose
+        photoImageRef.current = image
+        const result = pose.detect(image)
+        const landmarks = result?.landmarks?.[0]
+        if (!landmarks) {
+          setPhotoError('No person detected. Try a clear photo with visible shoulders and hips.')
+          setStatus('Photo loaded, but no pose was detected.')
+          return
+        }
+        photoLandmarksRef.current = landmarks
+        setPhotoDetected(true)
+        renderPhotoOverlay()
+        setStatus('Pose detected. Select a garment for a local 2D preview.')
+      } catch (error) {
+        console.error('MediaPipe photo pose processing failed:', error)
+        setPhotoError(`Pose detection failed: ${getErrorMessage(error, 'Check the image and try again.')}`)
+        setStatus('Photo loaded, but pose detection failed.')
+      } finally {
+        if (requestId === photoRequestRef.current) setPhotoProcessing(false)
+      }
+    }
+    image.onerror = () => {
+      if (requestId === photoRequestRef.current) {
+        setPhotoError('The selected image could not be opened.')
+        setPhotoProcessing(false)
+        setStatus('The selected photo could not be opened.')
+      }
+    }
+    image.src = url
+  }
+
+  function focusGarmentChoices() {
+    selectedGarmentRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+    selectedGarmentRef.current?.focus({ preventScroll: true })
   }
 
   function downloadPreview() {
-    const canvas = canvasRef.current
-    if (!canvas || !imageRef.current) return
+    const image = photoImageRef.current
+    const landmarks = photoLandmarksRef.current
+    const garment = garmentImagesRef.current.get(selected.id)
+    if (!image || !landmarks || !garment) return
+
     const output = document.createElement('canvas')
-    output.width = canvas.width
-    output.height = canvas.height
+    output.width = image.naturalWidth
+    output.height = image.naturalHeight
     const context = output.getContext('2d')
-    context.drawImage(imageRef.current, 0, 0)
-    context.drawImage(canvas, 0, 0)
+    if (!context) {
+      setPhotoError('The download canvas could not be initialized.')
+      return
+    }
+    context.drawImage(image, 0, 0)
+    drawGarment(context, landmarks, output.width, output.height, selected, garment)
     const link = document.createElement('a')
-    link.download = 'fitfusion-preview.png'
+    link.download = `fitfusion-${selected.id}-2d-preview.png`
     link.href = output.toDataURL('image/png')
+    document.body.appendChild(link)
     link.click()
+    link.remove()
   }
 
   function removePhoto() {
-    if (photoUrl) URL.revokeObjectURL(photoUrl)
+    photoRequestRef.current += 1
     setPhotoUrl('')
-    imageRef.current = null
+    photoImageRef.current = null
+    photoLandmarksRef.current = null
+    setPhotoDetected(false)
+    setPhotoProcessing(false)
+    setPhotoError('')
     const canvas = canvasRef.current
-    if (canvas) canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height)
+    if (canvas) canvas.getContext('2d')?.clearRect(0, 0, canvas.width, canvas.height)
+    if (photoInputRef.current) photoInputRef.current.value = ''
     setStatus('Photo removed.')
   }
 
@@ -359,32 +595,45 @@ function TryOn({ photoMode = false }) {
         <div className="camera-panel">
           <div className="camera-stage">
             {isUploading ? (
-              photoUrl
-                ? <><img className="photo-preview" src={photoUrl} alt="Uploaded preview" /><canvas ref={canvasRef} className="overlay-canvas" /></>
-                : <label className="upload-drop"><Upload /><strong>Upload your photo</strong><span>JPG, PNG or WebP · Maximum 10 MB</span><input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhoto} /></label>
+              <>
+                {photoUrl
+                  ? <><img className="photo-preview" src={photoUrl} alt="Uploaded photo preview" /><canvas ref={canvasRef} className="overlay-canvas photo-overlay-canvas" /></>
+                  : <label className="upload-drop" htmlFor="person-photo-input"><Upload /><strong>Upload your photo</strong><span>JPG, PNG or WebP · Maximum 10 MB</span></label>}
+                <input id="person-photo-input" ref={photoInputRef} className="photo-upload-input" type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhoto} />
+              </>
             ) : (
-              <><video ref={videoRef} className="camera-video" playsInline muted /><canvas ref={canvasRef} className="overlay-canvas" />
+              <><video ref={videoRef} className="camera-video" autoPlay playsInline muted /><canvas ref={canvasRef} className="overlay-canvas" />
                 {!cameraOn && <div className="camera-empty"><Camera /><strong>Your camera preview</strong><span>Start the camera to begin live try-on</span></div>}
               </>
             )}
             <div className="status-pill"><span />{status}</div>
           </div>
-          <div className="camera-controls">
+          <div className={isUploading ? 'camera-controls photo-controls' : 'camera-controls'}>
             {!isUploading
-              ? cameraOn
+              ? cameraOn || cameraStarting
                 ? <button className="danger" onClick={stopCamera}><Trash2 size={17} /> Stop Camera</button>
-                : <button className="primary" onClick={startCamera}><Camera size={17} /> Start Camera</button>
-              : <><button className="secondary" onClick={() => document.querySelector('.upload-drop input')?.click()}><Upload size={17} /> Replace Photo</button>
-                {photoUrl && <button className="secondary" onClick={removePhoto}><Trash2 size={17} /> Remove</button>}</>}
+                : <button className="primary" onClick={startCamera} disabled={cameraStarting}><Camera size={17} /> Start Camera</button>
+              : <><button className="secondary" onClick={() => photoInputRef.current?.click()}><Upload size={17} /> Replace Photo</button>
+                {photoUrl && <>
+                  <button className="secondary" onClick={removePhoto}><Trash2 size={17} /> Remove Photo</button>
+                  <button className="primary" onClick={downloadPreview} disabled={!photoDetected || photoProcessing}>
+                    <Download size={17} /> Download PNG
+                  </button>
+                </>}
+                </>}
             {!isUploading && devices.length > 1 && <select value={deviceId} onChange={event => setDeviceId(event.target.value)}><option value="">Default camera</option>{devices.map((device, index) => <option key={device.deviceId} value={device.deviceId}>{device.label || `Camera ${index + 1}`}</option>)}</select>}
-            {isUploading && photoUrl && <button className="secondary" onClick={downloadPreview}><Download size={17} /> Download Preview</button>}
-            {!isUploading && <label className="check-control"><input type="checkbox" checked={showSkeleton} onChange={event => setShowSkeleton(event.target.checked)} /> Show landmarks</label>}
+            <label className="check-control"><input type="checkbox" checked={showSkeleton} onChange={event => setShowSkeleton(event.target.checked)} /> Show landmarks</label>
           </div>
+          {isUploading && <p className="photo-mode-note">Local MediaPipe and Canvas preview · 2D overlay, not photorealistic generation</p>}
+          {isUploading && photoProcessing && <div className="photo-progress" role="status" aria-live="polite"><span className="photo-spinner" /> Loading pose detection…</div>}
+          {isUploading && photoError && <p className="generation-error" role="alert">{photoError}</p>}
         </div>
         <aside className="garment-drawer">
-          <div className="drawer-heading"><div><p className="eyebrow">SELECT A LOOK</p><h2>Garments</h2></div><span>{products.length}</span></div>
+          <div className="drawer-heading"><div><p className="eyebrow">SELECT A LOOK</p><h2>Garments</h2></div>
+            {!isUploading && <button className="text-button" onClick={focusGarmentChoices}>Change Dress</button>}
+            <span>{products.length}</span></div>
           <div className="garment-list">{products.map(product => (
-            <button key={product.id} className={selected.id === product.id ? 'garment-item active' : 'garment-item'} onClick={() => setSelected(product)}>
+            <button key={product.id} ref={selected.id === product.id ? selectedGarmentRef : null} className={selected.id === product.id ? 'garment-item active' : 'garment-item'} onClick={() => setSelected(product)}>
               <img src={product.image} alt="" /><div><strong>{product.name}</strong><span>{product.category} · ₹{product.price}</span></div>
             </button>
           ))}</div>
@@ -644,7 +893,7 @@ function About() {
       <div className="about-grid">
         <article><h2>How try-on works</h2><p>The app positions simple 2D garment overlays using detected shoulders and hips. It is not photorealistic 3D try-on and cannot accurately predict fabric movement or occlusion.</p></article>
         <article><h2>How AI is described</h2><p>Pose detection uses an open MediaPipe model. Colour and outfit suggestions use transparent browser-based rules, not a trained AI shopping model.</p></article>
-        <article><h2>Local privacy</h2><p>Photos and camera frames are processed in your browser. No photograph is uploaded by default or saved to permanent storage.</p></article>
+        <article><h2>Local privacy</h2><p>Live camera frames, uploaded photos, pose detection and garment overlays stay in your browser. The app does not upload photos to a server.</p></article>
       </div>
     </main>
   )
@@ -654,9 +903,9 @@ function Privacy() {
   return (
     <main className="section static-page narrow">
       <p className="eyebrow">PRIVACY & HELP</p><h1>Privacy and help</h1>
-      <h2>Camera and photo data</h2><p>Camera access starts only after you press Start Camera. Live frames are processed in your browser and are not uploaded by default. Uploaded photos stay in temporary browser memory and disappear when removed or when you refresh the page.</p>
+      <h2>Camera and photo data</h2><p>Live camera frames and uploaded photos are processed in your browser and are not uploaded. Uploaded photos remain in temporary browser memory and are cleared when you remove or replace the photo or refresh the page. MediaPipe downloads its static runtime and pose model files separately; these requests do not include your photos.</p>
       <h2>Stored preferences</h2><p>Favourites and profile preferences are stored in local storage on this device. They do not include photographs or body measurements.</p>
-      <h2>Known limitations</h2><ul><li>Pose detection can fail in low light or with partial body visibility.</li><li>Virtual try-on is a 2D overlay, not guaranteed cloth simulation.</li><li>Lighting and camera quality can affect colour estimates.</li><li>Size guidance is approximate unless a verified brand chart is used.</li></ul>
+      <h2>Known limitations</h2><ul><li>Virtual try-on uses a 2D overlay and is not photorealistic cloth simulation.</li><li>Lighting, framing, and pose visibility can affect overlay alignment and colour estimates.</li><li>Size guidance is approximate unless a verified brand chart is used.</li></ul>
     </main>
   )
 }

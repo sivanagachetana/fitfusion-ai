@@ -30,6 +30,13 @@ module.exports = {
         test: /\.css$/,
         use: ['style-loader', 'css-loader'],
       },
+      {
+        test: /\.(png|jpe?g)$/i,
+        type: 'asset/resource',
+        generator: {
+          filename: 'assets/[name].[contenthash][ext]',
+        },
+      },
     ],
   },
   plugins: [
@@ -44,7 +51,7 @@ module.exports = {
     },
   ],
   devServer: {
-    port: 5173,
+    port: process.env.PORT || 'auto',
     historyApiFallback: true,
     hot: true,
   },

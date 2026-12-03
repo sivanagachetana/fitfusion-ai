@@ -1,15 +1,42 @@
-export const products = [
-  { id:'ff-001', name:'Sage Relaxed Shirt', category:'Shirts', gender:'Unisex', brand:'FitFusion', price:1499, image:'https://images.unsplash.com/photo-1603252109303-2751441dd157?auto=format&fit=crop&w=900&q=85', colours:['Sage','White','Sand'], sizes:['XS','S','M','L','XL'], occasions:['Casual','College','Office'], type:'shirts', overlay:'#99a88e' },
-  { id:'ff-002', name:'Midnight Evening Dress', category:'Dresses', gender:'Women', brand:'Noir', price:3299, image:'https://images.unsplash.com/photo-1566174053879-31528523f8ae?auto=format&fit=crop&w=900&q=85', colours:['Midnight','Black','Wine'], sizes:['S','M','L','XL'], occasions:['Party','Wedding','Office'], type:'dress', overlay:'#26263a' },
-  { id:'ff-003', name:'Ivory Weekend Tee', category:'T-shirts', gender:'Unisex', brand:'Form', price:899, image:'https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=900&q=85', colours:['Ivory','Black','Rose'], sizes:['XS','S','M','L','XL','XXL'], occasions:['Casual','College','Festival'], type:'tshirt', overlay:'#ebe7dc' },
-  { id:'ff-004', name:'Terracotta Linen Jacket', category:'Jackets', gender:'Women', brand:'Aster', price:2799, image:'https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&w=900&q=85', colours:['Terracotta','Sand','Olive'], sizes:['XS','S','M','L','XL'], occasions:['Office','Casual','College'], type:'jacket', overlay:'#b86f50' },
-  { id:'ff-005', name:'Classic Indigo Jeans', category:'Jeans', gender:'Men', brand:'Blue State', price:1899, image:'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=900&q=85', colours:['Indigo','Black','Grey'], sizes:['28','30','32','34','36'], occasions:['Casual','College','Office'], type:'bottom', overlay:'#31506f' },
-  { id:'ff-006', name:'Festival Silk Top', category:'Tops', gender:'Women', brand:'Veda', price:1299, image:'https://images.unsplash.com/photo-1564584217132-2271feaeb3c5?auto=format&fit=crop&w=900&q=85', colours:['Gold','Rose','Teal'], sizes:['XS','S','M','L','XL'], occasions:['Festival','Traditional events','Party'], type:'top', overlay:'#c99542' },
-  { id:'ff-007', name:'White City Shirt', category:'Shirts', gender:'Men', brand:'North & Row', price:1799, image:'https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=900&q=85', colours:['White','Sky','Navy'], sizes:['S','M','L','XL','XXL'], occasions:['Office','Wedding','Casual'], type:'shirts', overlay:'#e6edf0' },
-  { id:'ff-008', name:'Rose Studio Top', category:'Tops', gender:'Women', brand:'Muse', price:999, image:'https://images.unsplash.com/photo-1554568218-0f1715e72254?auto=format&fit=crop&w=900&q=85', colours:['Rose','Lavender','Cream'], sizes:['XS','S','M','L'], occasions:['Casual','Party','College'], type:'top', overlay:'#c9929f' },
-  { id:'ff-009', name:'Embroidered Festive Kurta', category:'Traditional clothing', gender:'Men', brand:'Sutra', price:2499, image:'https://images.unsplash.com/photo-1617127365659-c47fa864d8bc?auto=format&fit=crop&w=900&q=85', colours:['Emerald','Maroon','Cream'], sizes:['S','M','L','XL','XXL'], occasions:['Wedding','Festival','Traditional events'], type:'shirt', overlay:'#28644f' },
-  { id:'ff-010', name:'Olive Utility Jacket', category:'Jackets', gender:'Unisex', brand:'Field', price:2999, image:'https://images.unsplash.com/photo-1544923246-77307dd654cb?auto=format&fit=crop&w=900&q=85', colours:['Olive','Sand','Black'], sizes:['S','M','L','XL'], occasions:['Casual','College','Office'], type:'jacket', overlay:'#747652' },
+import { productAssets } from './productAssets.js'
+
+const productDetails = [
+  ['ff-001', 'Sage Relaxed Shirt', 'Shirts', 'Unisex', 'FitFusion', 1499, ['Sage', 'White', 'Sand'], ['XS', 'S', 'M', 'L', 'XL'], ['Casual', 'College', 'Office'], 'shirt', '#99a88e'],
+  ['ff-002', 'Midnight Evening Dress', 'Dresses', 'Women', 'Noir', 3299, ['Midnight', 'Black', 'Wine'], ['S', 'M', 'L', 'XL'], ['Party', 'Wedding', 'Office'], 'dress', '#26263a'],
+  ['ff-003', 'Ivory Weekend Tee', 'T-shirts', 'Unisex', 'Form', 899, ['Ivory', 'Black', 'Rose'], ['XS', 'S', 'M', 'L', 'XL', 'XXL'], ['Casual', 'College', 'Festival'], 'tshirt', '#ebe7dc'],
+  ['ff-004', 'Terracotta Linen Jacket', 'Jackets', 'Women', 'Aster', 2799, ['Terracotta', 'Sand', 'Olive'], ['XS', 'S', 'M', 'L', 'XL'], ['Office', 'Casual', 'College'], 'jacket', '#b86f50'],
+  ['ff-005', 'Classic Indigo Jeans', 'Jeans', 'Men', 'Blue State', 1899, ['Indigo', 'Black', 'Grey'], ['28', '30', '32', '34', '36'], ['Casual', 'College', 'Office'], 'bottom', '#31506f'],
+  ['ff-006', 'Festival Silk Top', 'Tops', 'Women', 'Veda', 1299, ['Gold', 'Rose', 'Teal'], ['XS', 'S', 'M', 'L', 'XL'], ['Festival', 'Traditional events', 'Party'], 'top', '#c99542'],
+  ['ff-007', 'White City Shirt', 'Shirts', 'Men', 'North & Row', 1799, ['White', 'Sky', 'Navy'], ['S', 'M', 'L', 'XL', 'XXL'], ['Office', 'Wedding', 'Casual'], 'shirt', '#e6edf0'],
+  ['ff-008', 'Rose Studio Top', 'Tops', 'Women', 'Muse', 999, ['Rose', 'Lavender', 'Cream'], ['XS', 'S', 'M', 'L'], ['Casual', 'Party', 'College'], 'top', '#c9929f'],
+  ['ff-009', 'Embroidered Festive Kurta', 'Traditional clothing', 'Men', 'Sutra', 2499, ['Emerald', 'Maroon', 'Cream'], ['S', 'M', 'L', 'XL', 'XXL'], ['Wedding', 'Festival', 'Traditional events'], 'shirt', '#28644f'],
+  ['ff-010', 'Olive Utility Jacket', 'Jackets', 'Unisex', 'Field', 2999, ['Olive', 'Sand', 'Black'], ['S', 'M', 'L', 'XL'], ['Casual', 'College', 'Office'], 'jacket', '#747652'],
+  ['ff-011', 'Oxford Formal Shirt', 'Shirts', 'Men', 'FitFusion', 1699, ['White', 'Blue', 'Charcoal'], ['S', 'M', 'L', 'XL', 'XXL'], ['Office', 'Wedding', 'Casual'], 'shirt', '#f2f0e7'],
+  ['ff-012', 'Rust Bomber Jacket', 'Jackets', 'Unisex', 'Aster', 2899, ['Rust', 'Black', 'Olive'], ['S', 'M', 'L', 'XL'], ['Casual', 'College', 'Travel'], 'jacket', '#b36a4c'],
+  ['ff-013', 'Mushroom Straight-Leg Jeans', 'Jeans', 'Women', 'Blue State', 1999, ['Taupe', 'Stone', 'Black'], ['26', '28', '30', '32', '34'], ['Casual', 'Office', 'Travel'], 'bottom', '#b89a84'],
+  ['ff-014', 'Indigo Chambray Shirt Dress', 'Dresses', 'Women', 'Noir', 3099, ['Indigo', 'Sky', 'White'], ['S', 'M', 'L', 'XL'], ['Casual', 'Office', 'Travel'], 'dress', '#47758e'],
+  ['ff-015', 'Graphic Weekend Tee', 'T-shirts', 'Women', 'Form', 1099, ['Black', 'White', 'Rose'], ['XS', 'S', 'M', 'L', 'XL'], ['Casual', 'College', 'Festival'], 'tshirt', '#222222'],
+  ['ff-016', 'Scarlet Graphic Tee', 'T-shirts', 'Unisex', 'Muse', 1199, ['Scarlet', 'Black', 'White'], ['S', 'M', 'L', 'XL', 'XXL'], ['Casual', 'College', 'Festival'], 'tshirt', '#b53336'],
+  ['ff-017', 'Ivory Knit Sweater', 'Tops', 'Women', 'Field', 2199, ['Ivory', 'Sand', 'Sage'], ['XS', 'S', 'M', 'L', 'XL'], ['Casual', 'Office', 'Travel'], 'sweater', '#c9b9a2'],
+  ['ff-018', 'Black Logo Tee', 'T-shirts', 'Unisex', 'Form', 999, ['Black', 'White', 'Grey'], ['XS', 'S', 'M', 'L', 'XL', 'XXL'], ['Casual', 'College', 'Festival'], 'tshirt', '#171719'],
+  ['ff-019', 'Fringe Knit Poncho', 'Tops', 'Women', 'Veda', 1899, ['Ivory', 'Beige', 'Brown'], ['S', 'M', 'L'], ['Casual', 'Festival', 'Travel'], 'top', '#d7cabb'],
+  ['ff-020', 'Blue Occasion Dress', 'Dresses', 'Women', 'Aster', 3599, ['Blue', 'Navy', 'Grey'], ['S', 'M', 'L', 'XL'], ['Party', 'Wedding', 'Office'], 'dress', '#6f91ad'],
 ]
+
+export const products = productDetails.map(([id, name, category, gender, brand, price, colours, sizes, occasions, type, overlay]) => ({
+  id,
+  name,
+  category,
+  gender,
+  brand,
+  price,
+  colours,
+  sizes,
+  occasions,
+  type,
+  overlay,
+  ...productAssets[id],
+}))
 
 export const sizeCharts = {
   Tops: { XS:{chest:[30,32],waist:[24,26]}, S:{chest:[32,34],waist:[26,28]}, M:{chest:[35,37],waist:[29,31]}, L:{chest:[38,40],waist:[32,34]}, XL:{chest:[41,43],waist:[35,37]} },
